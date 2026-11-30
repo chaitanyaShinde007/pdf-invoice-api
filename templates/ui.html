@@ -33,10 +33,11 @@
             <option value="receipt">Receipt</option>
           </select>
         </div>
-        <div>
-          <label>Document Number</label>
-          <input type="text" id="document_number" value="INV-2026-001" required>
+          <div>
+          <label>Document Number (Leave blank to auto-generate)</label>
+          <input type="text" id="document_number" placeholder="Auto-generated (e.g., INV-20261130-4821)">
         </div>
+
         <div>
           <label>Currency Symbol</label>
           <input type="text" id="currency" value="₹" required>
@@ -163,11 +164,19 @@
       }
 
       const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${payload.doc_type}-${payload.document_number}.pdf`;
-      a.click();
+const url = window.URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+
+const disposition = res.headers.get('Content-Disposition');
+let filename = `${payload.doc_type}.pdf`;
+if (disposition && disposition.includes('filename=')) {
+  filename = disposition.split('filename=')[1].replace(/"/g, '');
+}
+
+a.download = filename;
+a.click();
+
     });
   </script>
 </body>
