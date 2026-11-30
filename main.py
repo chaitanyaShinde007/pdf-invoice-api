@@ -20,7 +20,8 @@ OUTPUT_DIR = "generated_pdfs"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Simple API Key for security
-API_KEY = "my-secret-api-key-123"
+API_KEY = os.getenv("API_KEY", "my-secret-api-key-123")
+
 
 
 # --- Pydantic Data Models ---
