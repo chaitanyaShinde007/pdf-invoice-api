@@ -20,6 +20,13 @@
 </head>
 <body>
   <div class="container">
+      <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 12px 16px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 20px;">
+      <div>
+        <strong>Welcome, {{ company_name }}</strong><br>
+        <span style="font-size: 12px; color: #475569;">Your E-Commerce API Key: <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">{{ api_key }}</code></span>
+      </div>
+      <a href="/logout" style="background: #fee2e2; color: #dc2626; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: bold;">Logout</a>
+    </div>
         <div style="display: flex; justify-content: space-between; align-items: center;">
       <h1 style="margin: 0;">Automated Invoice &amp; Receipt Generator</h1>
       <a href="/logout" style="background: #fee2e2; color: #dc2626; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: bold;">Logout</a>
