@@ -147,14 +147,15 @@
         notes: document.getElementById('notes').value || null
       };
 
-      const res = await fetch('/api/v1/generate-pdf', {
+            const res = await fetch('/api/v1/generate-pdf', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-api-key': 'my-secret-api-key-123'
+          'x-api-key': '{{ api_key }}'
         },
         body: JSON.stringify(payload)
       });
+
 
       if (!res.ok) {
         alert('Error generating PDF. Please check all fields.');
