@@ -1,29 +1,56 @@
 import os
 import random
+import secrets
+import sqlite3
 from datetime import datetime
 from typing import List, Literal, Optional
 from fastapi import FastAPI, HTTPException, Header, Response, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
+from passlib.context import CryptContext
 from pydantic import BaseModel, EmailStr, Field
 from jinja2 import Environment, FileSystemLoader
 from weasyprint import HTML
 
 app = FastAPI(
     title="Automated PDF Invoice & Receipt Generator API",
-    version="1.1.0",
-    description="Generates print-ready PDF invoices and receipts from JSON payloads."
+    version="2.0.0",
+    description="Multi-tenant SaaS & REST API for automated PDF invoices and receipts."
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 env = Environment(loader=FileSystemLoader(os.path.join(BASE_DIR, "templates")))
 OUTPUT_DIR = os.path.join(BASE_DIR, "generated_pdfs")
+DB_PATH = os.path.join(BASE_DIR, "users.db")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# Credentials & API Key from Environment Variables (with local defaults)
-API_KEY = os.getenv("API_KEY", "my-secret-api-key-123")
-ADMIN_USER = os.getenv("ADMIN_USER", "admin")
-ADMIN_PASS = os.getenv("ADMIN_PASS", "admin123")
-SESSION_TOKEN = os.getenv("SESSION_TOKEN", "secure-session-token-987")
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+# --- SQLite Database Setup ---
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company_name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            api_key TEXT UNIQUE NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+init_db()
+
+
+def get_user_by_api_key(api_key: str):
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.execute("SELECT id, company_name, email, api_key FROM users WHERE api_key = ?", (api_key,))
+    row = cur.fetchone()
+    conn.close()
+    return row
 
 
 # --- Pydantic Models ---
@@ -56,42 +83,92 @@ class DocumentRequest(BaseModel):
 # --- Auth Routes ---
 @app.get("/login", response_class=HTMLResponse)
 def login_page():
-    return env.get_template("login.html").render(error=None)
+    return env.get_template("login.html").render(error=None, success=None)
+
+
+@app.post("/register", response_class=HTMLResponse)
+def register_user(
+    company_name: str = Form(...),
+    email: str = Form(...),
+    password: str = Form(...)
+):
+    hashed_pw = pwd_context.hash(password)
+    new_api_key = f"sk_live_{secrets.token_hex(16)}"
+
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            "INSERT INTO users (company_name, email, password_hash, api_key) VALUES (?, ?, ?, ?)",
+            (company_name.strip(), email.strip().lower(), hashed_pw, new_api_key)
+        )
+        conn.commit()
+        conn.close()
+    except sqlite3.IntegrityError:
+        return env.get_template("login.html").render(
+            error="An account with this email already exists. Please sign in.",
+            success=None
+        )
+
+    response = RedirectResponse(url="/", status_code=303)
+    response.set_cookie(key="user_api_key", value=new_api_key, httponly=True, samesite="lax")
+    return response
 
 
 @app.post("/login")
-def login_submit(username: str = Form(...), password: str = Form(...)):
-    if username == ADMIN_USER and password == ADMIN_PASS:
+def login_submit(email: str = Form(...), password: str = Form(...)):
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.execute(
+        "SELECT password_hash, api_key FROM users WHERE email = ?",
+        (email.strip().lower(),)
+    )
+    row = cur.fetchone()
+    conn.close()
+
+    if row and pwd_context.verify(password, row):
         response = RedirectResponse(url="/", status_code=303)
-        response.set_cookie(key="auth_session", value=SESSION_TOKEN, httponly=True, samesite="lax")
+        response.set_cookie(key="user_api_key", value=row[1], httponly=True, samesite="lax")
         return response
-    html_error = env.get_template("login.html").render(error="Invalid username or password.")
+
+    html_error = env.get_template("login.html").render(
+        error="Invalid email or password.",
+        success=None
+    )
     return HTMLResponse(content=html_error, status_code=401)
 
 
 @app.get("/logout")
 def logout():
     response = RedirectResponse(url="/login", status_code=303)
-    response.delete_cookie("auth_session")
+    response.delete_cookie("user_api_key")
     return response
 
 
 # --- Protected Web UI ---
 @app.get("/", response_class=HTMLResponse)
 def serve_ui(request: Request):
-    if request.cookies.get("auth_session") != SESSION_TOKEN:
+    session_key = request.cookies.get("user_api_key")
+    if not session_key:
         return RedirectResponse(url="/login", status_code=303)
-    return env.get_template("ui.html").render(api_key=API_KEY)
+
+    user = get_user_by_api_key(session_key)
+    if not user:
+        return RedirectResponse(url="/login", status_code=303)
+
+    return env.get_template("ui.html").render(
+        company_name=user[1],
+        api_key=user[3]
+    )
 
 
-# --- PDF Generation API ---
+# --- Multi-Tenant PDF Generation API ---
 @app.post("/api/v1/generate-pdf")
 def generate_pdf(
     payload: DocumentRequest,
-    x_api_key: str = Header(..., description="API Key")
+    x_api_key: str = Header(..., description="Your Company API Key")
 ):
-    if x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    user = get_user_by_api_key(x_api_key)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid or unregistered API Key")
 
     if not payload.document_number or not payload.document_number.strip():
         prefix = "INV" if payload.doc_type == "invoice" else "REC"
