@@ -23,10 +23,12 @@ OUTPUT_DIR = os.path.join(BASE_DIR, "generated_pdfs")
 DB_PATH = os.path.join(BASE_DIR, "users.db")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+# Set your Admin Email via Render Environment Variable (or edit the fallback below)
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@example.com").strip().lower()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
+# --- SQLite Database Setup ---
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("""
@@ -57,6 +59,7 @@ def get_user_by_api_key(api_key: str):
     return row
 
 
+# --- Pydantic Models ---
 class Party(BaseModel):
     name: str = Field(..., min_length=1)
     address: Optional[str] = ""
@@ -83,6 +86,7 @@ class DocumentRequest(BaseModel):
     notes: Optional[str] = None
 
 
+# --- Auth Routes ---
 @app.get("/login", response_class=HTMLResponse)
 def login_page():
     return env.get_template("login.html").render(error=None, success=None)
@@ -126,9 +130,9 @@ def login_submit(email: str = Form(...), password: str = Form(...)):
     row = cur.fetchone()
     conn.close()
 
-    if row and pwd_context.verify(password, row[0]):
+    if row and pwd_context.verify(password, row):
         response = RedirectResponse(url="/", status_code=303)
-        response.set_cookie(key="user_api_key", value=row[1], httponly=True, samesite="lax")
+        response.set_cookie(key="user_api_key", value=row, httponly=True, samesite="lax")
         return response
 
     html_error = env.get_template("login.html").render(
@@ -145,6 +149,7 @@ def logout():
     return response
 
 
+# --- Protected Web UI ---
 @app.get("/", response_class=HTMLResponse)
 def serve_ui(request: Request):
     session_key = request.cookies.get("user_api_key")
@@ -156,18 +161,19 @@ def serve_ui(request: Request):
         return RedirectResponse(url="/login", status_code=303)
 
     return env.get_template("ui.html").render(
-        company_name=user[1],
-        api_key=user[3],
-        is_admin=(user[2] == ADMIN_EMAIL)
+        company_name=user,
+        api_key=user,
+        is_admin=(user == ADMIN_EMAIL)
     )
 
 
+# --- Admin Dashboard Routes ---
 @app.get("/admin", response_class=HTMLResponse)
 def admin_dashboard(request: Request):
     session_key = request.cookies.get("user_api_key")
     user = get_user_by_api_key(session_key) if session_key else None
 
-    if not user or user[2] != ADMIN_EMAIL:
+    if not user or user != ADMIN_EMAIL:
         raise HTTPException(status_code=403, detail="Admin access required.")
 
     conn = sqlite3.connect(DB_PATH)
@@ -176,7 +182,7 @@ def admin_dashboard(request: Request):
     conn.close()
 
     users_list = [
-        {"id": r[0], "company_name": r[1], "email": r[2], "api_key": r[3], "pdf_count": r[4]}
+        {"id": r, "company_name": r, "email": r, "api_key": r, "pdf_count": r}
         for r in rows
     ]
     total_pdfs = sum(u["pdf_count"] for u in users_list)
@@ -194,7 +200,7 @@ def delete_user(user_id: int, request: Request):
     session_key = request.cookies.get("user_api_key")
     user = get_user_by_api_key(session_key) if session_key else None
 
-    if not user or user[2] != ADMIN_EMAIL:
+    if not user or user != ADMIN_EMAIL:
         raise HTTPException(status_code=403, detail="Admin access required.")
 
     conn = sqlite3.connect(DB_PATH)
@@ -205,6 +211,7 @@ def delete_user(user_id: int, request: Request):
     return RedirectResponse(url="/admin", status_code=303)
 
 
+# --- Multi-Tenant PDF Generation API ---
 @app.post("/api/v1/generate-pdf")
 def generate_pdf(
     payload: DocumentRequest,
@@ -260,8 +267,9 @@ def generate_pdf(
     with open(os.path.join(OUTPUT_DIR, filename), "wb") as f:
         f.write(pdf_bytes)
 
+    # Increment user's generated PDF counter
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("UPDATE users SET pdf_count = pdf_count + 1 WHERE id = ?", (user[0],))
+    conn.execute("UPDATE users SET pdf_count = pdf_count + 1 WHERE id = ?", (user,))
     conn.commit()
     conn.close()
 
