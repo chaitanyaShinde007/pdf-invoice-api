@@ -4,3 +4,5 @@ weasyprint
 jinja2
 pydantic
 email-validator
+python-multipart
+
