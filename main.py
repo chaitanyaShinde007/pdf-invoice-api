@@ -55,7 +55,8 @@ class DocumentRequest(BaseModel):
 @app.get("/", response_class=HTMLResponse)
 def serve_ui():
     template = env.get_template("ui.html")
-    return template.render()
+    return template.render(api_key=API_KEY)
+
 
 
 @app.post("/api/v1/generate-pdf")
