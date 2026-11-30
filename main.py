@@ -2,29 +2,31 @@ import os
 import random
 from datetime import datetime
 from typing import List, Literal, Optional
-from fastapi import FastAPI, HTTPException, Header, Response
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Header, Response, Request, Form
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from jinja2 import Environment, FileSystemLoader
 from weasyprint import HTML
 
 app = FastAPI(
     title="Automated PDF Invoice & Receipt Generator API",
-    version="1.0.0",
+    version="1.1.0",
     description="Generates print-ready PDF invoices and receipts from JSON payloads."
 )
 
-# Setup Jinja2 template loader and output folder
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 env = Environment(loader=FileSystemLoader(os.path.join(BASE_DIR, "templates")))
 OUTPUT_DIR = os.path.join(BASE_DIR, "generated_pdfs")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# API Key from Render Environment Variable (with local fallback)
+# Credentials & API Key from Environment Variables (with local defaults)
 API_KEY = os.getenv("API_KEY", "my-secret-api-key-123")
+ADMIN_USER = os.getenv("ADMIN_USER", "admin")
+ADMIN_PASS = os.getenv("ADMIN_PASS", "admin123")
+SESSION_TOKEN = os.getenv("SESSION_TOKEN", "secure-session-token-987")
 
 
-# --- Pydantic Data Models ---
+# --- Pydantic Models ---
 class Party(BaseModel):
     name: str = Field(..., min_length=1)
     address: Optional[str] = ""
@@ -51,24 +53,46 @@ class DocumentRequest(BaseModel):
     notes: Optional[str] = None
 
 
-# --- Web UI Route ---
+# --- Auth Routes ---
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return env.get_template("login.html").render(error=None)
+
+
+@app.post("/login")
+def login_submit(username: str = Form(...), password: str = Form(...)):
+    if username == ADMIN_USER and password == ADMIN_PASS:
+        response = RedirectResponse(url="/", status_code=303)
+        response.set_cookie(key="auth_session", value=SESSION_TOKEN, httponly=True, samesite="lax")
+        return response
+    html_error = env.get_template("login.html").render(error="Invalid username or password.")
+    return HTMLResponse(content=html_error, status_code=401)
+
+
+@app.get("/logout")
+def logout():
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie("auth_session")
+    return response
+
+
+# --- Protected Web UI ---
 @app.get("/", response_class=HTMLResponse)
-def serve_ui():
-    template = env.get_template("ui.html")
-    return template.render(api_key=API_KEY)
+def serve_ui(request: Request):
+    if request.cookies.get("auth_session") != SESSION_TOKEN:
+        return RedirectResponse(url="/login", status_code=303)
+    return env.get_template("ui.html").render(api_key=API_KEY)
 
 
-# --- PDF Generation API Endpoint ---
+# --- PDF Generation API ---
 @app.post("/api/v1/generate-pdf")
 def generate_pdf(
     payload: DocumentRequest,
     x_api_key: str = Header(..., description="API Key")
 ):
-    # 1. Verify API Key
     if x_api_key != API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API Key")
 
-    # 2. Auto-generate document number if blank
     if not payload.document_number or not payload.document_number.strip():
         prefix = "INV" if payload.doc_type == "invoice" else "REC"
         date_stamp = datetime.now().strftime("%Y%m%d")
@@ -77,7 +101,6 @@ def generate_pdf(
     else:
         doc_num = payload.document_number.strip()
 
-    # 3. Calculate Totals Server-Side
     subtotal = 0.0
     processed_items = []
 
@@ -95,9 +118,7 @@ def generate_pdf(
     tax_amount = round(subtotal * (payload.tax_rate / 100), 2)
     grand_total = round(subtotal + tax_amount, 2)
 
-    # 4. Render HTML Template
-    template = env.get_template("document.html")
-    rendered_html = template.render(
+    rendered_html = env.get_template("document.html").render(
         doc_type=payload.doc_type,
         document_number=doc_num,
         date=payload.date,
@@ -113,15 +134,11 @@ def generate_pdf(
         notes=payload.notes
     )
 
-    # 5. Generate PDF Bytes & Save Backup Copy
     pdf_bytes = HTML(string=rendered_html).write_pdf()
     filename = f"{payload.doc_type}-{doc_num}.pdf"
-    file_path = os.path.join(OUTPUT_DIR, filename)
-
-    with open(file_path, "wb") as f:
+    with open(os.path.join(OUTPUT_DIR, filename), "wb") as f:
         f.write(pdf_bytes)
 
-    # 6. Return PDF Stream to Client
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
