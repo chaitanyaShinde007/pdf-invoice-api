@@ -146,6 +146,8 @@ def logout():
 # --- Protected Web UI ---
 @app.get("/", response_class=HTMLResponse)
 def serve_ui(request: Request):
+        is_admin = (user[2] == os.getenv("ADMIN_EMAIL", "your-admin-email@example.com"))
+
     session_key = request.cookies.get("user_api_key")
     if not session_key:
         return RedirectResponse(url="/login", status_code=303)
