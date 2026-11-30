@@ -151,11 +151,10 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-api-key': 'my-secret-api-key-123'
+          'x-api-key': '{{ api_key }}'
         },
         body: JSON.stringify(payload)
       });
-
       if (!res.ok) {
         alert('Error generating PDF. Please check all fields.');
         return;
