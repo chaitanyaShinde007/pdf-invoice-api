@@ -2,39 +2,66 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Login — Invoice & Receipt Portal</title>
+  <title>Sign In / Register — Invoice & Receipt API</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #0f172a; color: #1e293b; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-    .card { background: #ffffff; padding: 36px; border-radius: 10px; width: 100%; max-width: 380px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
-    .badge { display: inline-block; background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-bottom: 10px; }
-    h1 { margin: 0 0 6px 0; font-size: 22px; color: #0f172a; }
-    p { color: #64748b; font-size: 13px; margin: 0 0 20px 0; }
-    label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 5px; }
-    input { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 14px; margin-bottom: 16px; }
+    body { font-family: Arial, sans-serif; background: #0f172a; color: #1e293b; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .card { background: #ffffff; padding: 34px; border-radius: 10px; width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+    .tabs { display: flex; border-bottom: 2px solid #e2e8f0; margin-bottom: 20px; }
+    .tab { flex: 1; text-align: center; padding: 10px; cursor: pointer; font-weight: bold; color: #64748b; }
+    .tab.active { color: #0284c7; border-bottom: 2px solid #0284c7; margin-bottom: -2px; }
+    h1 { margin: 0 0 6px 0; font-size: 20px; color: #0f172a; }
+    p { color: #64748b; font-size: 13px; margin: 0 0 18px 0; }
+    label { display: block; font-size: 13px; font-weight: bold; margin-bottom: 4px; }
+    input { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 14px; margin-bottom: 14px; }
     .btn { width: 100%; background: #0284c7; color: #fff; border: none; padding: 12px; font-size: 15px; font-weight: bold; border-radius: 6px; cursor: pointer; }
     .btn:hover { background: #0369a1; }
-    .error { background: #fee2e2; color: #dc2626; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 16px; }
+    .error { background: #fee2e2; color: #dc2626; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 14px; }
+    .success { background: #dcfce7; color: #15803d; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 14px; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
   <div class="card">
-    <span class="badge">🔒 Secure Portal</span>
-    <h1>Sign In</h1>
-    <p>Enter your credentials to access the Invoice &amp; Receipt Generator.</p>
+    <div class="tabs">
+      <div id="tabLogin" class="tab active" onclick="showTab('login')">Sign In</div>
+      <div id="tabRegister" class="tab" onclick="showTab('register')">Create Account</div>
+    </div>
 
-    {% if error %}
-    <div class="error">{{ error }}</div>
-    {% endif %}
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    {% if success %}<div class="success">{{ success }}</div>{% endif %}
 
-    <form method="POST" action="/login">
-      <label>Username</label>
-      <input type="text" name="username" placeholder="Enter username" required>
-
+    <!-- Login Form -->
+    <form id="loginForm" method="POST" action="/login">
+      <h1>Welcome Back</h1>
+      <p>Sign in to generate PDFs or view your E-Commerce API Key.</p>
+      <label>Work Email</label>
+      <input type="email" name="email" placeholder="you@company.com" required>
       <label>Password</label>
-      <input type="password" name="password" placeholder="Enter password" required>
-
+      <input type="password" name="password" placeholder="••••••••" required>
       <button type="submit" class="btn">Sign In</button>
     </form>
+
+    <!-- Registration Form -->
+    <form id="registerForm" class="hidden" method="POST" action="/register">
+      <h1>Create Free Account</h1>
+      <p>Register your business to get instant dashboard &amp; REST API access.</p>
+      <label>Company / User Name</label>
+      <input type="text" name="company_name" placeholder="Acme E-Commerce Pvt Ltd" required>
+      <label>Work Email</label>
+      <input type="email" name="email" placeholder="billing@company.com" required>
+      <label>Create Password</label>
+      <input type="password" name="password" minlength="6" placeholder="Minimum 6 characters" required>
+      <button type="submit" class="btn">Create Account &amp; Get API Key</button>
+    </form>
   </div>
+
+  <script>
+    function showTab(tab) {
+      document.getElementById('loginForm').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('registerForm').classList.toggle('hidden', tab !== 'register');
+      document.getElementById('tabLogin').classList.toggle('active', tab === 'login');
+      document.getElementById('tabRegister').classList.toggle('active', tab === 'register');
+    }
+  </script>
 </body>
 </html>
