@@ -1,0 +1,118 @@
+import os
+from datetime import datetime
+from typing import List, Literal, Optional
+from fastapi import FastAPI, HTTPException, Header, Response
+from pydantic import BaseModel, EmailStr, Field
+from jinja2 import Environment, FileSystemLoader
+from weasyprint import HTML
+from fastapi.responses import HTMLResponse
+
+
+app = FastAPI(
+    title="Automated PDF Invoice & Receipt Generator API",
+    version="1.0.0",
+    description="Generates print-ready PDF invoices and receipts from JSON payloads."
+)
+
+# Setup Jinja2 template loader and output folder
+env = Environment(loader=FileSystemLoader("templates"))
+OUTPUT_DIR = "generated_pdfs"
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+# Simple API Key for security
+API_KEY = "my-secret-api-key-123"
+
+
+# --- Pydantic Data Models ---
+class Party(BaseModel):
+    name: str = Field(..., min_length=1)
+    address: Optional[str] = ""
+    email: EmailStr
+    tax_id: Optional[str] = None
+
+
+class LineItem(BaseModel):
+    description: str = Field(..., min_length=1)
+    quantity: float = Field(..., gt=0)
+    unit_price: float = Field(..., ge=0)
+
+
+class DocumentRequest(BaseModel):
+    doc_type: Literal["invoice", "receipt"]
+    document_number: str = Field(..., min_length=1)
+    date: str = Field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d"))
+    payment_status: Optional[str] = "Unpaid"
+    currency: str = "₹"
+    tax_rate: float = Field(18.0, ge=0, le=100)
+    sender: Party
+    customer: Party
+    items: List[LineItem] = Field(..., min_length=1)
+    notes: Optional[str] = None
+
+
+# --- Endpoints ---
+@app.get("/", response_class=HTMLResponse)
+def serve_ui():
+    template = env.get_template("ui.html")
+    return template.render()
+
+
+@app.post("/api/v1/generate-pdf")
+def generate_pdf(
+    payload: DocumentRequest,
+    x_api_key: str = Header(..., description="Enter API Key: my-secret-api-key-123")
+):
+    # 1. Verify API Key
+    if x_api_key != API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API Key")
+
+    # 2. Calculate Totals Server-Side
+    subtotal = 0.0
+    processed_items = []
+
+    for item in payload.items:
+        line_total = round(item.quantity * item.unit_price, 2)
+        subtotal += line_total
+        processed_items.append({
+            "description": item.description,
+            "quantity": item.quantity,
+            "unit_price": item.unit_price,
+            "total": line_total
+        })
+
+    subtotal = round(subtotal, 2)
+    tax_amount = round(subtotal * (payload.tax_rate / 100), 2)
+    grand_total = round(subtotal + tax_amount, 2)
+
+    # 3. Render HTML Template
+    template = env.get_template("document.html")
+    rendered_html = template.render(
+        doc_type=payload.doc_type,
+        document_number=payload.document_number,
+        date=payload.date,
+        payment_status="Paid" if payload.doc_type == "receipt" else payload.payment_status,
+        currency=payload.currency,
+        tax_rate=payload.tax_rate,
+        sender=payload.sender,
+        customer=payload.customer,
+        items=processed_items,
+        subtotal=subtotal,
+        tax_amount=tax_amount,
+        grand_total=grand_total,
+        notes=payload.notes
+    )
+
+    # 4. Generate PDF Bytes & Save Backup Copy
+    pdf_bytes = HTML(string=rendered_html).write_pdf()
+    filename = f"{payload.doc_type}-{payload.document_number}.pdf"
+    file_path = os.path.join(OUTPUT_DIR, filename)
+
+    with open(file_path, "wb") as f:
+        f.write(pdf_bytes)
+
+    # 5. Return PDF Stream to Client
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
